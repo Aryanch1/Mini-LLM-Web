@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini LLM From Scratch — Shakespeare Machine</title>
+<style>
+  :root {
+    --ink: #2b2118;
+    --paper: #f7efdd;
+    --paper-dark: #efe3c8;
+    --accent: #7a4a21;
+    --accent-dark: #5d3717;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    background: #e9dfc9;
+    color: var(--ink);
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 32px 18px 56px; }
+  h1 { text-align: center; font-size: 2rem; margin: 8px 0 4px; letter-spacing: 0.5px; }
+  .sub { text-align: center; font-style: italic; color: #6b5836; margin: 0 0 18px; }
+  .note {
+    background: var(--paper-dark);
+    border: 1px solid #d8c69a;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  .panel {
+    background: var(--paper);
+    border: 1px solid #d8c69a;
+    border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(80, 60, 20, 0.15);
+    padding: 20px;
+    margin-top: 18px;
+  }
+  label { display: block; font-weight: bold; margin: 14px 0 6px; }
+  label:first-child { margin-top: 0; }
+  textarea, select {
+    width: 100%;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--ink);
+    background: #fffdf6;
+    border: 1px solid #c9b586;
+    border-radius: 6px;
+    padding: 10px;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .row > div { flex: 1 1 200px; }
+  .tval { font-weight: normal; color: #6b5836; }
+  button {
+    width: 100%;
+    margin-top: 18px;
+    padding: 12px;
+    font-family: inherit;
+    font-size: 1.1rem;
+    background: var(--accent);
+    color: #fff8ea;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--accent-dark); }
+  button:disabled { opacity: 0.6; cursor: wait; }
+  .book {
+    background: #fffdf6;
+    border: 1px solid #d8c69a;
+    border-left: 6px solid var(--accent);
+    border-radius: 6px;
+    padding: 18px 20px;
+    margin-top: 18px;
+    white-space: pre-wrap;
+    line-height: 1.65;
+    font-size: 1.02rem;
+    min-height: 120px;
+  }
+  .book:empty::before { content: "Thy words shall appear here…"; color: #a08d63; font-style: italic; }
+  .err { color: #8c2f1b; margin-top: 10px; min-height: 1.2em; }
+  footer { text-align: center; color: #8a7648; font-size: 0.85rem; margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mini LLM From Scratch</h1>
+  <p class="sub">A tiny language model, trained from zero on the complete works of Shakespeare</p>
+
+  <div class="note">
+    <strong>Honest note:</strong> this is a small model (about 10 million parameters)
+    trained only on Shakespeare's plays and poems. It writes in that old style,
+    and it often invents words that never existed. It does not understand
+    questions — it simply continues whatever text you give it, one character
+    at a time, the way it learned from the plays.
+  </div>
+
+  <div class="panel">
+    <form id="form">
+      <label for="prompt">Start the text (the model continues from here)</label>
+      <textarea id="prompt" rows="3" maxlength="500">ROMEO:</textarea>
+
+      <div class="row">
+        <div>
+          <label for="temperature">Temperature: <span class="tval" id="tval">0.8</span></label>
+          <input type="range" id="temperature" min="0.2" max="1.2" step="0.1" value="0.8">
+          <small>Low = safer, more repetitive. High = wilder, more invented words.</small>
+        </div>
+        <div>
+          <label for="max_chars">Length</label>
+          <select id="max_chars">
+            <option value="200">Short (200 characters)</option>
+            <option value="400" selected>Medium (400 characters)</option>
+            <option value="600">Long (600 characters)</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="submit" id="go">Generate</button>
+      <div class="err" id="err"></div>
+    </form>
+
+    <div class="book" id="out"></div>
+  </div>
+
+  <footer>Mini LLM From Scratch · Copyright (c) 2026 Aryanmouli Cherupalli · MIT License</footer>
+</div>
+
+<script>
+  const temp = document.getElementById('temperature');
+  const tval = document.getElementById('tval');
+  temp.addEventListener('input', () => { tval.textContent = Number(temp.value).toFixed(1); });
+
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('go');
+    const out = document.getElementById('out');
+    const err = document.getElementById('err');
+    err.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Writing…';
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: document.getElementById('prompt').value,
+          temperature: parseFloat(temp.value),
+          max_chars: parseInt(document.getElementById('max_chars').value, 10)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Generation failed');
+      out.textContent = data.text;
+    } catch (ex) {
+      err.textContent = ex.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Generate';
+    }
+  });
+</script>
+</body>
+</html>
